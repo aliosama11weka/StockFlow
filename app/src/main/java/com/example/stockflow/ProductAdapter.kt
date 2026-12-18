@@ -40,34 +40,29 @@ class ProductAdapter(
             tvName.text = product.name
             tvCategory.text = "${product.category} · ${product.color} · Size ${product.size}"
             tvSku.text = "SKU: ${product.sku}"
-            tvPrice.text = "EGP ${String.format("%.2f", product.sellingPrice)}"
+            tvPrice.text = InventoryLogic.formatCurrency(product.sellingPrice)
 
-            // Stock badge
-            when {
-                product.quantity == 0 -> {
-                    tvStock.text = "Out of stock"
+            tvStock.text = InventoryLogic.stockBadgeLabel(product.quantity)
+            when (InventoryLogic.stockStatus(product.quantity)) {
+                StockStatus.OUT_OF_STOCK -> {
                     tvStock.backgroundTintList = ColorStateList.valueOf(0xFFFFEBEE.toInt())
                     tvStock.setTextColor(0xFFC62828.toInt())
                 }
-                product.quantity <= ProductOptions.LOW_STOCK_LIMIT -> {
-                    tvStock.text = "Low · ${product.quantity} left"
+                StockStatus.LOW_STOCK -> {
                     tvStock.backgroundTintList = ColorStateList.valueOf(0xFFFFF3E0.toInt())
                     tvStock.setTextColor(0xFFE65100.toInt())
                 }
-                else -> {
-                    tvStock.text = "${product.quantity} in stock"
+                StockStatus.IN_STOCK -> {
                     tvStock.backgroundTintList = ColorStateList.valueOf(0xFFE8F5E9.toInt())
                     tvStock.setTextColor(0xFF2E7D32.toInt())
                 }
             }
 
-            // Favorite icon
             btnFavorite.setImageResource(
                 if (product.isFavorite) android.R.drawable.btn_star_big_on
                 else android.R.drawable.btn_star_big_off
             )
 
-            // Load image with Coil
             if (!product.imageUri.isNullOrEmpty()) {
                 imgProduct.load(product.imageUri) {
                     crossfade(true)

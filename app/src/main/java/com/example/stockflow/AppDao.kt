@@ -59,7 +59,6 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertProduct(product: Product): Long
 
-    // Only touches rows that still hold the old web photo, so user-chosen images are kept.
     @Query("UPDATE products SET imageUri = :uri WHERE sku = :sku AND imageUri LIKE 'https://images.unsplash.com/%'")
     suspend fun replaceWebSeedImage(sku: String, uri: String)
 
@@ -69,10 +68,21 @@ interface AppDao {
     @Delete
     suspend fun deleteProduct(product: Product)
 
-    // ---------- Users ----------
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertUser(user: User)
 
+    @Update
+    suspend fun updateUser(user: User)
+
     @Query("SELECT * FROM users WHERE email = :email")
     suspend fun getUser(email: String): User?
+
+    @Insert
+    suspend fun insertStockMovement(movement: StockMovement): Long
+
+    @Query("SELECT * FROM stock_movements WHERE productId = :productId ORDER BY timestamp DESC")
+    fun observeMovementsForProduct(productId: Int): Flow<List<StockMovement>>
+
+    @Query("SELECT * FROM stock_movements ORDER BY timestamp DESC LIMIT :limit")
+    fun observeRecentMovements(limit: Int = 50): Flow<List<StockMovement>>
 }

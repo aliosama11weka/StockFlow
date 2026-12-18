@@ -1,6 +1,7 @@
 package com.example.stockflow
 
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -27,6 +28,34 @@ data class User(
     @PrimaryKey val email: String,
     val password: String
 )
+
+@Entity(
+    tableName = "stock_movements",
+    foreignKeys = [
+        ForeignKey(
+            entity = Product::class,
+            parentColumns = ["id"],
+            childColumns = ["productId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("productId"), Index("sku")]
+)
+data class StockMovement(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val productId: Int,
+    val sku: String,
+    val productName: String,
+    val delta: Int,
+    val type: String,
+    val note: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+object StockMovementType {
+    const val IN = "IN"
+    const val OUT = "OUT"
+}
 
 object ProductOptions {
     const val ALL_CATEGORIES = "All"

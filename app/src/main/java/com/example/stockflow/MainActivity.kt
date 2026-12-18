@@ -18,24 +18,26 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
+import com.example.stockflow.data.RoomProductRepository
+import com.example.stockflow.data.RoomUserRepository
+import com.example.stockflow.data.UserRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val db = AppDatabase.getDatabase(this)
-        val dao = db.appDao()
+        val dao = AppDatabase.getDatabase(this).appDao()
+        val productRepo = RoomProductRepository(dao)
+        val userRepo = RoomUserRepository(dao)
         val session = SessionManager(this)
 
-        // Seed product database if empty
         lifecycleScope.launch(Dispatchers.IO) {
-            if (dao.getProductCountOnce() == 0) {
-                seedDatabase(dao)
+            if (productRepo.getCountOnce() == 0) {
+                productRepo.seedDefaults()
             }
         }
 
-        // If already logged in, skip to Home
         if (session.isLoggedIn()) {
             startActivity(Intent(this, HomeActivity::class.java))
             finish()
@@ -45,7 +47,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             StockFlowTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    LoginScreen(dao) { email ->
+                    LoginScreen(userRepo) { email ->
                         session.saveLoginSession(email)
                         startActivity(Intent(this, HomeActivity::class.java))
                         finish()
@@ -57,7 +59,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun LoginScreen(dao: AppDao, onLoginSuccess: (String) -> Unit) {
+fun LoginScreen(userRepo: UserRepository, onLoginSuccess: (String) -> Unit) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var isRegistering by remember { mutableStateOf(false) }
@@ -87,7 +89,7 @@ fun LoginScreen(dao: AppDao, onLoginSuccess: (String) -> Unit) {
         OutlinedTextField(
             value = email,
             onValueChange = { email = it },
-            label = { Text("Username / Email") },
+            label = { Text("Email") },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
             singleLine = true
@@ -107,24 +109,38 @@ fun LoginScreen(dao: AppDao, onLoginSuccess: (String) -> Unit) {
         Button(
             onClick = {
                 scope.launch {
-                    if (email.isBlank() || password.isBlank()) {
-                        Toast.makeText(context, "Please fill in all fields", Toast.LENGTH_SHORT).show()
-                        return@launch
-                    }
+                    val trimmedEmail = email.trim()
                     if (isRegistering) {
-                        // Register flow
-                        val existing = dao.getUser(email)
+                        val emailError = Validators.validateEmail(trimmedEmail)
+                        val passwordError = Validators.validatePassword(password)
+                        val firstError = emailError ?: passwordError
+                        if (firstError != null) {
+                            Toast.makeText(context, firstError, Toast.LENGTH_SHORT).show()
+                            return@launch
+                        }
+                        val existing = userRepo.getUser(trimmedEmail)
                         if (existing != null) {
                             Toast.makeText(context, "User already exists!", Toast.LENGTH_SHORT).show()
                         } else {
-                            dao.insertUser(User(email = email, password = password))
+                            userRepo.insertUser(
+                                User(
+                                    email = trimmedEmail,
+                                    password = PasswordHasher.hash(password)
+                                )
+                            )
                             Toast.makeText(context, "Account created! Please log in.", Toast.LENGTH_SHORT).show()
                             isRegistering = false
                         }
                     } else {
-                        // Login flow
-                        val user = dao.getUser(email)
-                        if (user != null && user.password == password) {
+                        if (trimmedEmail.isEmpty() || password.isEmpty()) {
+                            Toast.makeText(context, "Please fill in all fields", Toast.LENGTH_SHORT).show()
+                            return@launch
+                        }
+                        val user = userRepo.getUser(trimmedEmail)
+                        if (user != null && PasswordHasher.verify(password, user.password)) {
+                            if (!PasswordHasher.isHashed(user.password)) {
+                                userRepo.updateUser(user.copy(password = PasswordHasher.hash(password)))
+                            }
                             onLoginSuccess(user.email)
                         } else {
                             Toast.makeText(context, "Invalid credentials", Toast.LENGTH_SHORT).show()
@@ -152,7 +168,6 @@ fun LoginScreen(dao: AppDao, onLoginSuccess: (String) -> Unit) {
     }
 }
 
-/** Light blue theme shared by the Compose screens (login and add/edit). */
 @Composable
 fun StockFlowTheme(content: @Composable () -> Unit) {
     MaterialTheme(

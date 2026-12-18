@@ -22,66 +22,69 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import coil.compose.rememberAsyncImagePainter
+import com.example.stockflow.data.RoomProductRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class AddEditProductActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val db = AppDatabase.getDatabase(this)
-        val dao = db.appDao()
+        val dao = AppDatabase.getDatabase(this).appDao()
+        val productRepo = RoomProductRepository(dao)
         val productId = intent.getIntExtra("PRODUCT_ID", -1)
         val isEditing = productId != -1
 
         setContent {
-          StockFlowTheme {
-            var existingProduct by remember { mutableStateOf<Product?>(null) }
+            StockFlowTheme {
+                var existingProduct by remember { mutableStateOf<Product?>(null) }
 
-            LaunchedEffect(productId) {
-                if (isEditing) {
-                    existingProduct = dao.getProductByIdOnce(productId)
+                LaunchedEffect(productId) {
+                    if (isEditing) {
+                        existingProduct = productRepo.getByIdOnce(productId)
+                    }
                 }
-            }
 
-            if (isEditing && existingProduct == null) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color(0xFF1565C0))
-                }
-            } else {
-                AddEditProductScreen(
-                    existingProduct = existingProduct,
-                    onSave = { product ->
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            val skuTaken = dao.countProductsWithSku(product.sku, product.id) > 0
-                            if (skuTaken) {
-                                launch(Dispatchers.Main) {
-                                    Toast.makeText(
-                                        this@AddEditProductActivity,
-                                        "SKU \"${product.sku}\" is already used",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                if (isEditing && existingProduct == null) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = Color(0xFF1565C0))
+                    }
+                } else {
+                    AddEditProductScreen(
+                        existingProduct = existingProduct,
+                        onSave = { product ->
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                val skuTaken = productRepo.isSkuTaken(product.sku, product.id)
+                                if (skuTaken) {
+                                    launch(Dispatchers.Main) {
+                                        Toast.makeText(
+                                            this@AddEditProductActivity,
+                                            "SKU \"${product.sku}\" is already used",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                    return@launch
                                 }
-                                return@launch
+                                if (isEditing) {
+                                    productRepo.update(product)
+                                } else {
+                                    productRepo.insert(product)
+                                }
+                                launch(Dispatchers.Main) { finish() }
                             }
-                            if (isEditing) {
-                                dao.updateProduct(product)
-                            } else {
-                                dao.insertProduct(product)
-                            }
-                            launch(Dispatchers.Main) { finish() }
-                        }
-                    },
-                    onCancel = { finish() }
-                )
+                        },
+                        onCancel = { finish() }
+                    )
+                }
             }
-          }
         }
     }
 }
@@ -112,6 +115,12 @@ fun AddEditProductScreen(
         imageUri = uri
     }
 
+    val nameError = Validators.validateProductName(name)
+    val skuError = Validators.validateSku(sku)
+    val colorError = Validators.validateColor(color)
+    val quantityError = Validators.validateQuantity(quantityText)
+    val priceError = Validators.validatePrice(priceText)
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -137,7 +146,6 @@ fun AddEditProductScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Product image preview + pick button
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -166,8 +174,8 @@ fun AddEditProductScreen(
                 value = name,
                 onValueChange = { name = it },
                 label = { Text("Product Name") },
-                isError = showErrors && name.isBlank(),
-                supportingText = { if (showErrors && name.isBlank()) Text("Required") },
+                isError = showErrors && nameError != null,
+                supportingText = { if (showErrors && nameError != null) Text(nameError) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
@@ -176,13 +184,12 @@ fun AddEditProductScreen(
                 value = sku,
                 onValueChange = { sku = it.uppercase() },
                 label = { Text("SKU") },
-                isError = showErrors && sku.isBlank(),
-                supportingText = { if (showErrors && sku.isBlank()) Text("Required") },
+                isError = showErrors && skuError != null,
+                supportingText = { if (showErrors && skuError != null) Text(skuError) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
 
-            // Category dropdown
             ExposedDropdownMenuBox(
                 expanded = categoryExpanded,
                 onExpandedChange = { categoryExpanded = it }
@@ -209,13 +216,12 @@ fun AddEditProductScreen(
                 value = color,
                 onValueChange = { color = it },
                 label = { Text("Color") },
-                isError = showErrors && color.isBlank(),
-                supportingText = { if (showErrors && color.isBlank()) Text("Required") },
+                isError = showErrors && colorError != null,
+                supportingText = { if (showErrors && colorError != null) Text(colorError) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
 
-            // Size dropdown
             ExposedDropdownMenuBox(
                 expanded = sizeExpanded,
                 onExpandedChange = { sizeExpanded = it }
@@ -243,6 +249,8 @@ fun AddEditProductScreen(
                     value = quantityText,
                     onValueChange = { quantityText = it.filter { c -> c.isDigit() }.take(6) },
                     label = { Text("Quantity") },
+                    isError = showErrors && quantityError != null,
+                    supportingText = { if (showErrors && quantityError != null) Text(quantityError) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
                     singleLine = true
@@ -251,7 +259,8 @@ fun AddEditProductScreen(
                     value = priceText,
                     onValueChange = { priceText = it.filter { c -> c.isDigit() || c == '.' }.take(10) },
                     label = { Text("Price (EGP)") },
-                    isError = showErrors && priceText.isBlank(),
+                    isError = showErrors && priceError != null,
+                    supportingText = { if (showErrors && priceError != null) Text(priceError) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
                     singleLine = true
@@ -276,16 +285,18 @@ fun AddEditProductScreen(
                 Button(
                     onClick = {
                         showErrors = true
-                        if (name.isBlank() || sku.isBlank() || color.isBlank() || priceText.isBlank()) return@Button
+                        if (nameError != null || skuError != null || colorError != null || quantityError != null || priceError != null) {
+                            return@Button
+                        }
                         val product = Product(
                             id = existingProduct?.id ?: 0,
                             name = name.trim(),
-                            sku = sku.trim(),
+                            sku = sku.trim().uppercase(),
                             category = category,
                             color = color.trim(),
                             size = size,
-                            quantity = quantityText.toIntOrNull() ?: 0,
-                            sellingPrice = priceText.toDoubleOrNull() ?: 0.0,
+                            quantity = quantityText.trim().toInt(),
+                            sellingPrice = priceText.trim().toDouble(),
                             description = description.trim(),
                             isFavorite = existingProduct?.isFavorite ?: false,
                             imageUri = imageUri?.toString()

@@ -4,14 +4,38 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Product::class, User::class], version = 2, exportSchema = false)
+@Database(entities = [Product::class, User::class, StockMovement::class], version = 3, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun appDao(): AppDao
 
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `stock_movements` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `productId` INTEGER NOT NULL,
+                        `sku` TEXT NOT NULL,
+                        `productName` TEXT NOT NULL,
+                        `delta` INTEGER NOT NULL,
+                        `type` TEXT NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `timestamp` INTEGER NOT NULL,
+                        FOREIGN KEY(`productId`) REFERENCES `products`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_stock_movements_productId` ON `stock_movements` (`productId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_stock_movements_sku` ON `stock_movements` (`sku`)")
+            }
+        }
 
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -20,7 +44,8 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "stockflow_db"
                 )
-                    .fallbackToDestructiveMigration()
+                    .addMigrations(MIGRATION_2_3)
+                    .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                     .build()
                 INSTANCE = instance
                 instance
@@ -30,7 +55,6 @@ abstract class AppDatabase : RoomDatabase() {
 }
 
 suspend fun seedDatabase(dao: AppDao) {
-    // T-Shirts
     dao.insertProduct(Product(
         name = "Classic White Tee", sku = "TS-001", category = "T-Shirts",
         color = "White", size = "M", quantity = 25, sellingPrice = 149.99,
@@ -49,8 +73,6 @@ suspend fun seedDatabase(dao: AppDao) {
         description = "French-inspired navy and white horizontal stripes.",
         imageUri = seedImageUri("TS-003")
     ))
-
-    // Shirts
     dao.insertProduct(Product(
         name = "Oxford Blue Shirt", sku = "SH-001", category = "Shirts",
         color = "Blue", size = "M", quantity = 12, sellingPrice = 349.99,
@@ -69,8 +91,6 @@ suspend fun seedDatabase(dao: AppDao) {
         description = "Cozy flannel shirt with classic check pattern.",
         imageUri = seedImageUri("SH-003")
     ))
-
-    // Hoodies
     dao.insertProduct(Product(
         name = "Grey Pullover Hoodie", sku = "HD-001", category = "Hoodies",
         color = "Grey", size = "M", quantity = 20, sellingPrice = 499.99,
@@ -89,8 +109,6 @@ suspend fun seedDatabase(dao: AppDao) {
         description = "Heavyweight college hoodie with embroidered logo.",
         imageUri = seedImageUri("HD-003")
     ))
-
-    // Pants
     dao.insertProduct(Product(
         name = "Classic Blue Jeans", sku = "PT-001", category = "Pants",
         color = "Blue", size = "32", quantity = 30, sellingPrice = 549.99,
@@ -109,8 +127,6 @@ suspend fun seedDatabase(dao: AppDao) {
         description = "Slim-fit dress trousers for formal occasions.",
         imageUri = seedImageUri("PT-003")
     ))
-
-    // Jackets
     dao.insertProduct(Product(
         name = "Leather Biker Jacket", sku = "JK-001", category = "Jackets",
         color = "Black", size = "M", quantity = 7, sellingPrice = 1299.99,
@@ -129,8 +145,6 @@ suspend fun seedDatabase(dao: AppDao) {
         description = "Warm puffer jacket with water-resistant shell.",
         imageUri = seedImageUri("JK-003")
     ))
-
-    // Accessories
     dao.insertProduct(Product(
         name = "Leather Belt", sku = "AC-001", category = "Accessories",
         color = "Brown", size = "One Size", quantity = 40, sellingPrice = 199.99,
@@ -151,39 +165,20 @@ suspend fun seedDatabase(dao: AppDao) {
     ))
 }
 
-// ---------------------------------------------------------------------------
-// Default product images
-// Each default product uses a bundled illustration (res/drawable/img_<sku>.xml)
-// that matches its name, colour and description, so it works offline and never
-// breaks like a hot-linked photo can.
-// ---------------------------------------------------------------------------
 private const val SEED_IMAGE_BASE = "android.resource://com.example.stockflow/drawable/"
 
 fun seedImageUri(sku: String): String =
     SEED_IMAGE_BASE + "img_" + sku.lowercase().replace('-', '_')
 
 val seedSkus = listOf(
-    "TS-001",
-    "TS-002",
-    "TS-003",
-    "SH-001",
-    "SH-002",
-    "SH-003",
-    "HD-001",
-    "HD-002",
-    "HD-003",
-    "PT-001",
-    "PT-002",
-    "PT-003",
-    "JK-001",
-    "JK-002",
-    "JK-003",
-    "AC-001",
-    "AC-002",
-    "AC-003"
+    "TS-001", "TS-002", "TS-003",
+    "SH-001", "SH-002", "SH-003",
+    "HD-001", "HD-002", "HD-003",
+    "PT-001", "PT-002", "PT-003",
+    "JK-001", "JK-002", "JK-003",
+    "AC-001", "AC-002", "AC-003"
 )
 
-/** Moves databases created by an older build from the web photos to the bundled images. */
 suspend fun refreshSeedImages(dao: AppDao) {
     seedSkus.forEach { sku -> dao.replaceWebSeedImage(sku, seedImageUri(sku)) }
 }
