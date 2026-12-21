@@ -450,6 +450,102 @@
                             android:textSize="12sp"
                             android:textColor="@color/ink_muted" />
                     </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="#EEF1F5" />
+
+                    <LinearLayout
+                        android:id="@+id/rowOpenAiAssistant"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Open StockFlow AI Assistant"
+                            android:textSize="16sp"
+                            android:textStyle="bold"
+                            android:textColor="#1565C0" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Chat with Gemini agent tools to manage inventory"
+                            android:textSize="12sp"
+                            android:textColor="@color/ink_muted" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="#EEF1F5" />
+
+                    <LinearLayout
+                        android:id="@+id/rowCheckRestockAlert"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Run low-stock notification check"
+                            android:textSize="16sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/ink" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Schedule WorkManager alert for low and out-of-stock SKUs"
+                            android:textSize="12sp"
+                            android:textColor="@color/ink_muted" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="#EEF1F5" />
+
+                    <LinearLayout
+                        android:id="@+id/rowOpenFlutterApp"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Open Flutter companion app"
+                            android:textSize="16sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/ink" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Launch external Flutter StockFlow companion module"
+                            android:textSize="12sp"
+                            android:textColor="@color/ink_muted" />
+                    </LinearLayout>
                 </LinearLayout>
             </androidx.cardview.widget.CardView>
 

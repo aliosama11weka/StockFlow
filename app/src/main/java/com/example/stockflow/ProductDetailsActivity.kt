@@ -9,23 +9,26 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import coil.load
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class ProductDetailsActivity : AppCompatActivity() {
 
-    private lateinit var db: AppDatabase
+    private lateinit var viewModel: InventoryViewModel
     private var currentProduct: Product? = null
+    private val movementTimeFormat = SimpleDateFormat("MMM dd, HH:mm", Locale.US)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_product_details)
-        db = AppDatabase.getDatabase(this)
 
+        viewModel = ViewModelProvider(this, InventoryViewModel.Factory(application))[InventoryViewModel::class.java]
         val productId = intent.getIntExtra("PRODUCT_ID", 0)
 
         val imgProduct = findViewById<ImageView>(R.id.imgProductDetail)
@@ -37,6 +40,7 @@ class ProductDetailsActivity : AppCompatActivity() {
         val tvDescription = findViewById<TextView>(R.id.tvDetailDescription)
         val tvPrice = findViewById<TextView>(R.id.tvDetailPrice)
         val tvStock = findViewById<TextView>(R.id.tvDetailStock)
+        val tvMovementHistory = findViewById<TextView>(R.id.tvMovementHistory)
         val btnFavorite = findViewById<ImageButton>(R.id.btnDetailFavorite)
         val btnEdit = findViewById<ImageButton>(R.id.btnDetailEdit)
         val btnDelete = findViewById<ImageButton>(R.id.btnDetailDelete)
@@ -48,8 +52,11 @@ class ProductDetailsActivity : AppCompatActivity() {
         btnBack.setOnClickListener { finish() }
 
         lifecycleScope.launch {
-            db.appDao().getProductById(productId).collectLatest { product ->
-                if (product == null) { finish(); return@collectLatest }
+            viewModel.observeProduct(productId).collectLatest { product ->
+                if (product == null) {
+                    finish()
+                    return@collectLatest
+                }
                 currentProduct = product
 
                 tvName.text = product.name
@@ -57,19 +64,19 @@ class ProductDetailsActivity : AppCompatActivity() {
                 tvCategory.text = "Category: ${product.category}"
                 tvColor.text = "Color: ${product.color}"
                 tvSize.text = "Size: ${product.size}"
-                tvDescription.text = if (product.description.isNotEmpty()) product.description else "No description"
-                tvPrice.text = "EGP ${String.format("%.2f", product.sellingPrice)}"
+                tvDescription.text = product.description.ifEmpty { "No description" }
+                tvPrice.text = InventoryLogic.formatCurrency(product.sellingPrice)
 
-                when {
-                    product.quantity == 0 -> {
+                when (InventoryLogic.stockStatus(product.quantity)) {
+                    StockStatus.OUT_OF_STOCK -> {
                         tvStock.text = "Out of stock"
                         tvStock.setTextColor(0xFFC62828.toInt())
                     }
-                    product.quantity <= ProductOptions.LOW_STOCK_LIMIT -> {
+                    StockStatus.LOW_STOCK -> {
                         tvStock.text = "Low stock · ${product.quantity} left"
                         tvStock.setTextColor(0xFFE65100.toInt())
                     }
-                    else -> {
+                    StockStatus.IN_STOCK -> {
                         tvStock.text = "${product.quantity} in stock"
                         tvStock.setTextColor(0xFF2E7D32.toInt())
                     }
@@ -92,12 +99,22 @@ class ProductDetailsActivity : AppCompatActivity() {
             }
         }
 
-        btnFavorite.setOnClickListener {
-            currentProduct?.let { p ->
-                lifecycleScope.launch(Dispatchers.IO) {
-                    db.appDao().updateProduct(p.copy(isFavorite = !p.isFavorite))
+        lifecycleScope.launch {
+            viewModel.observeMovementsForProduct(productId).collectLatest { movements ->
+                tvMovementHistory.text = if (movements.isEmpty()) {
+                    "No stock movements recorded yet."
+                } else {
+                    movements.take(8).joinToString("\n") { m ->
+                        val sign = if (m.type == StockMovementType.IN) "+" else "-"
+                        val notePart = if (m.note.isNotBlank()) " (${m.note})" else ""
+                        "${movementTimeFormat.format(Date(m.timestamp))} · $sign${m.delta} units$notePart"
+                    }
                 }
             }
+        }
+
+        btnFavorite.setOnClickListener {
+            currentProduct?.let { viewModel.toggleFavorite(it) }
         }
 
         btnEdit.setOnClickListener {
@@ -114,10 +131,8 @@ class ProductDetailsActivity : AppCompatActivity() {
                     .setTitle("Delete Product")
                     .setMessage("Are you sure you want to delete \"${p.name}\"?")
                     .setPositiveButton("Delete") { _, _ ->
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            db.appDao().deleteProduct(p)
-                            withContext(Dispatchers.Main) { finish() }
-                        }
+                        viewModel.deleteProduct(p)
+                        finish()
                     }
                     .setNegativeButton("Cancel", null)
                     .show()
@@ -126,37 +141,25 @@ class ProductDetailsActivity : AppCompatActivity() {
 
         btnShare.setOnClickListener {
             currentProduct?.let { p ->
-                val shareText = """
-                    StockFlow Product
-                    Name: ${p.name}
-                    SKU: ${p.sku}
-                    Category: ${p.category} · ${p.color} · Size ${p.size}
-                    Stock: ${p.quantity} units
-                    Price: EGP ${String.format("%.2f", p.sellingPrice)}
-                """.trimIndent()
                 val intent = Intent(Intent.ACTION_SEND)
                 intent.type = "text/plain"
-                intent.putExtra(Intent.EXTRA_TEXT, shareText)
+                intent.putExtra(Intent.EXTRA_TEXT, InventoryLogic.buildProductShareText(p))
                 startActivity(Intent.createChooser(intent, "Share product"))
             }
         }
 
         btnStockIn.setOnClickListener {
             currentProduct?.let { p ->
-                lifecycleScope.launch(Dispatchers.IO) {
-                    db.appDao().updateProduct(p.copy(quantity = p.quantity + 1))
-                }
+                viewModel.stockIn(p, delta = 1, note = "Quick stock in")
             }
         }
 
         btnStockOut.setOnClickListener {
             currentProduct?.let { p ->
-                if (p.quantity <= 0) {
+                if (!viewModel.stockOut(p, delta = 1, note = "Quick stock out")) {
                     Toast.makeText(this, "Already out of stock", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                lifecycleScope.launch(Dispatchers.IO) {
-                    db.appDao().updateProduct(p.copy(quantity = p.quantity - 1))
+                } else if (p.quantity - 1 <= ProductOptions.LOW_STOCK_LIMIT) {
+                    RestockScheduler.scheduleCheck(this)
                 }
             }
         }

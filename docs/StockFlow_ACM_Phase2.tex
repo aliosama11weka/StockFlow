@@ -1,0 +1,70 @@
+\documentclass[sigconf]{acmart}
+
+\title{StockFlow Phase 2: Agentic Clothing Inventory Management with Flutter Companion, Room Migrations, WorkManager Alerts, and Automated Testing}
+
+\author{Dalaa Youssef}
+\affiliation{\institution{Faculty of Computer and Information Sciences, Ain Shams University (IS, 2021170181)}}
+\email{2021170181@cis.asu.edu.eg}
+
+\author{Ali Osama Ali Hassan}
+\affiliation{\institution{Faculty of Computer and Information Sciences, Ain Shams University (IS, 2023170366)}}
+\email{2023170366@cis.asu.edu.eg}
+
+\author{Youssef Ibrahim Abdelkader Abdelwahed}
+\affiliation{\institution{Faculty of Computer and Information Sciences, Ain Shams University (IS, 20201700993)}}
+\email{20201700993@cis.asu.edu.eg}
+
+\author{Anas Abdelfattah Taha Elgendy}
+\affiliation{\institution{Faculty of Computer and Information Sciences, Ain Shams University (CSYS, 2023170003)}}
+\email{2023170003@cis.asu.edu.eg}
+
+\author{Ibrahim Aboelsoud Eissa Obaid}
+\affiliation{\institution{Faculty of Computer and Information Sciences, Ain Shams University (IS, 2023170008)}}
+\email{2023170008@cis.asu.edu.eg}
+
+\author{Youssef Khaled Sabry Abdelrahim}
+\affiliation{\institution{Faculty of Computer and Information Sciences, Ain Shams University (CSYS, 2023170727)}}
+\email{2023170727@cis.asu.edu.eg}
+
+\author{Mohamed Bassem Mohamed El-Desouky}
+\affiliation{\institution{Faculty of Computer and Information Sciences, Ain Shams University (IS, 2022170358)}}
+\email{2022170358@cis.asu.edu.eg}
+
+\begin{document}
+
+\begin{abstract}
+Phase 1 of StockFlow delivered an offline Android clothing inventory prototype backed by Room, combining Jetpack Compose and XML screens with local user authentication and Stock In/Out controls. Phase 2 extends StockFlow into a modular, testable, multi-platform system satisfying FNI 421 Mobile Computing Phase 2 requirements. Specifically, Phase 2 introduces: (1) an MVVM and repository dependency-injection layer (\texttt{InventoryViewModel}, \texttt{ProductRepository}, \texttt{StockMovementRepository}, \texttt{UserRepository}) with salted PBKDF2-HMAC-SHA256 authentication and pure-Kotlin validators; (2) Room schema version 3 with \texttt{MIGRATION\_2\_3} and a cascading \texttt{StockMovement} audit ledger; (3) WorkManager background low-stock alerts (\texttt{RestockWorker}, \texttt{RestockScheduler}); (4) an agentic Gemini AI assistant (\texttt{AgentOrchestrator}, \texttt{ToolExecutor}, \texttt{ChatViewModel}, \texttt{ChatActivity}) capable of inspecting inventory, updating prices, creating SKUs, adjusting stock, and requiring explicit user confirmation before destructive deletions; (5) a standalone Flutter companion application (\texttt{flutter\_app}, \texttt{com.example.stockflow\_flutter}) launched externally via Android Intents; and (6) automated verification spanning 25 JUnit 4 + Mockito JVM unit tests alongside Room migration and Espresso UI instrumentation tests.
+\end{abstract}
+
+\keywords{Android, Kotlin, Jetpack Compose, Room Migration, WorkManager, Agentic LLM, Gemini Function Calling, Flutter, JUnit, Mockito, Espresso}
+
+\maketitle
+
+\section{Introduction and Phase 2 Objectives}
+Small clothing shops track multiple SKU variants across categories, colors, and sizes. While Phase 1 established local CRUD persistence and manual Stock In/Out adjustments (\url{https://github.com/aliosama11weka/StockFlow}), its Activities accessed \texttt{AppDao} directly, stored plaintext passwords, lacked background restock alerts, and had no natural-language automation or cross-platform companion. Phase 2 resolves all four gaps while preserving full offline responsiveness.
+
+\section{Architecture, Security, and Persistence Evolution}
+Screens now observe \texttt{InventoryViewModel} and repository interfaces (\texttt{ProductRepository}, \texttt{StockMovementRepository}, \texttt{UserRepository}) rather than calling DAO queries directly. Authentication uses \texttt{PasswordHasher} (16-byte salt, PBKDF2-HMAC-SHA256, 10,000 iterations) while transparently upgrading legacy plaintext accounts on successful sign-in. \texttt{AppDatabase} upgrades from version 2 to version 3 via \texttt{MIGRATION\_2\_3}, adding the \texttt{stock\_movements} table with a foreign key cascade to \texttt{products}.
+
+\section{Agentic AI Support}
+\texttt{StockAgentTools} exposes seven structured JSON-schema tools (\texttt{list\_products}, \texttt{add\_product}, \texttt{adjust\_stock}, \texttt{update\_price}, \texttt{toggle\_favorite}, \texttt{delete\_product}, and \texttt{get\_inventory\_summary}). \texttt{GeminiClient} communicates with Gemini \texttt{generateContent} and parses model \texttt{functionCall} parts into typed \texttt{ToolCall} objects. \texttt{AgentOrchestrator} runs a bounded loop, feeding repository mutations back to the model and pausing with \texttt{AgentResult.NeedsConfirmation} whenever \texttt{delete\_product} is requested.
+
+\section{Background Alerts and Flutter Companion}
+\texttt{ProductDetailsActivity} displays live \texttt{StockMovement} history and schedules \texttt{RestockWorker} via \texttt{RestockScheduler} whenever outbound stock leaves an SKU at or below \texttt{LOW\_STOCK\_LIMIT} (5 units). \texttt{SettingsActivity} exposes one-tap notification permission checks, launches \texttt{ChatActivity}, and starts the external \texttt{com.example.stockflow\_flutter} Flutter companion app using \texttt{getLaunchIntentForPackage}. The Flutter app mirrors clothing SKU filtering, quick Stock In/Out, movement history, and restock prioritization using \texttt{provider} and \texttt{SharedPreferences}.
+
+\section{Automated Verification and Results}
+Verification covers both pure JVM logic and Android components:
+\begin{itemize}
+  \item \textbf{JVM Unit Tests (\texttt{app/src/test}):} 25 passing JUnit 4 tests across 8 suites using Mockito-Kotlin and coroutine test dispatchers (\texttt{ValidatorsTest}, \texttt{PasswordHasherTest}, \texttt{InventoryLogicTest}, \texttt{InventoryViewModelTest}, \texttt{ChatViewModelTest}, \texttt{ToolExecutorTest}, \texttt{AgentOrchestratorTest}, \texttt{GeminiClientTest}).
+  \item \textbf{Android Instrumented Tests (\texttt{app/src/androidTest}):} \texttt{DatabaseTest} (cascade deletion, unique SKU index enforcement, \texttt{MIGRATION\_2\_3} schema preservation) and \texttt{StockFlowEspressoTest} (Home, Search, and Settings Espresso UI verification).
+  \item \textbf{Flutter Tests (\texttt{flutter\_app/test}):} unit, controller, and widget tests covering inventory validators, storage controller mutations, and tab navigation.
+\end{itemize}
+
+\begin{thebibliography}{4}
+\bibitem{android_room} Android Developers. 2026. Save data in a local database using Room and migrations. \url{https://developer.android.com/training/data-storage/room}
+\bibitem{android_work} Android Developers. 2026. Background work with WorkManager. \url{https://developer.android.com/topic/libraries/architecture/workmanager}
+\bibitem{gemini_tools} Google AI for Developers. 2026. Function calling with the Gemini API. \url{https://ai.google.dev/gemini-api/docs/function-calling}
+\bibitem{flutter_docs} Flutter Team. 2026. Flutter architectural overview. \url{https://docs.flutter.dev}
+\end{thebibliography}
+
+\end{document}

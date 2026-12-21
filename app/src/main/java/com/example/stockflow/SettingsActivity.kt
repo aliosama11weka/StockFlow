@@ -1,28 +1,49 @@
 package com.example.stockflow
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import com.example.stockflow.data.ProductRepository
+import com.example.stockflow.data.RoomProductRepository
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class SettingsActivity : AppCompatActivity() {
 
-    private lateinit var dao: AppDao
+    private lateinit var productRepo: ProductRepository
+    private lateinit var viewModel: InventoryViewModel
+
+    private val requestNotificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                RestockScheduler.scheduleCheck(this)
+                Toast.makeText(this, R.string.restock_check_scheduled, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Notification permission denied", Toast.LENGTH_SHORT).show()
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
 
-        dao = AppDatabase.getDatabase(this).appDao()
+        val dao = AppDatabase.getDatabase(this).appDao()
+        productRepo = RoomProductRepository(dao)
+        viewModel = ViewModelProvider(this, InventoryViewModel.Factory(application))[InventoryViewModel::class.java]
         val session = SessionManager(this)
 
         findViewById<TextView>(R.id.tvLoggedInAs).text =
@@ -30,25 +51,29 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvLowStockCaption).text =
             "Items with ${ProductOptions.LOW_STOCK_LIMIT} or fewer units left"
 
-        // Live numbers for the overview card
-        bind(dao.getProductCount(), R.id.tvTotalProducts) { it.toString() }
-        bind(dao.getFavoriteCount(), R.id.tvFavoriteProducts) { it.toString() }
-        bind(dao.getTotalUnits(), R.id.tvTotalUnits) { it.toString() }
-        bind(dao.getLowStockCount(ProductOptions.LOW_STOCK_LIMIT), R.id.tvLowStock) { it.toString() }
-        bind(dao.getOutOfStockCount(), R.id.tvOutOfStock) { it.toString() }
-        bind(dao.getInventoryValue(), R.id.tvInventoryValue) {
-            "${ProductOptions.CURRENCY} ${String.format("%,.0f", it)}"
+        val tvTotalProducts = findViewById<TextView>(R.id.tvTotalProducts)
+        val tvFavoriteProducts = findViewById<TextView>(R.id.tvFavoriteProducts)
+        val tvTotalUnits = findViewById<TextView>(R.id.tvTotalUnits)
+        val tvLowStock = findViewById<TextView>(R.id.tvLowStock)
+        val tvOutOfStock = findViewById<TextView>(R.id.tvOutOfStock)
+        val tvInventoryValue = findViewById<TextView>(R.id.tvInventoryValue)
+
+        lifecycleScope.launch {
+            viewModel.stats.collectLatest { stats ->
+                tvTotalProducts.text = stats.totalProducts.toString()
+                tvFavoriteProducts.text = stats.favoriteCount.toString()
+                tvTotalUnits.text = stats.totalUnits.toString()
+                tvLowStock.text = stats.lowStockCount.toString()
+                tvOutOfStock.text = stats.outOfStockCount.toString()
+                tvInventoryValue.text = "${ProductOptions.CURRENCY} ${String.format("%,.0f", stats.inventoryValue)}"
+            }
         }
 
         findViewById<View>(R.id.rowShareReport).setOnClickListener { shareReport() }
 
         findViewById<View>(R.id.rowClearFavorites).setOnClickListener {
-            lifecycleScope.launch(Dispatchers.IO) {
-                dao.clearFavorites()
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(this@SettingsActivity, "Favorites cleared", Toast.LENGTH_SHORT).show()
-                }
-            }
+            viewModel.clearFavorites()
+            Toast.makeText(this, "Favorites cleared", Toast.LENGTH_SHORT).show()
         }
 
         findViewById<View>(R.id.rowRestoreDefaults).setOnClickListener {
@@ -56,16 +81,23 @@ class SettingsActivity : AppCompatActivity() {
                 .setTitle("Restore default products")
                 .setMessage("This deletes every product (including ones you added) and re-adds the 18 starter products. Continue?")
                 .setPositiveButton("Restore") { _, _ ->
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        dao.deleteAllProducts()
-                        seedDatabase(dao)
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(this@SettingsActivity, "Default products restored", Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                    viewModel.restoreDefaults()
+                    Toast.makeText(this, "Default products restored", Toast.LENGTH_SHORT).show()
                 }
                 .setNegativeButton("Cancel", null)
                 .show()
+        }
+
+        findViewById<View>(R.id.rowOpenAiAssistant).setOnClickListener {
+            startActivity(Intent(this, ChatActivity::class.java))
+        }
+
+        findViewById<View>(R.id.rowCheckRestockAlert).setOnClickListener {
+            triggerRestockCheckWithPermission()
+        }
+
+        findViewById<View>(R.id.rowOpenFlutterApp).setOnClickListener {
+            openFlutterCompanion()
         }
 
         findViewById<TextView>(R.id.tvLogout).setOnClickListener {
@@ -83,36 +115,41 @@ class SettingsActivity : AppCompatActivity() {
                 R.id.nav_home -> { startActivity(Intent(this, HomeActivity::class.java)); false }
                 R.id.nav_search -> { startActivity(Intent(this, SearchActivity::class.java)); false }
                 R.id.nav_favorites -> { startActivity(Intent(this, FavoritesActivity::class.java)); false }
+                R.id.nav_ai -> { startActivity(Intent(this, ChatActivity::class.java)); false }
                 R.id.nav_settings -> true
                 else -> false
             }
         }
     }
 
-    private fun <T> bind(flow: Flow<T>, viewId: Int, format: (T) -> String) {
-        val view = findViewById<TextView>(viewId)
-        lifecycleScope.launch { flow.collect { view.text = format(it) } }
+    private fun triggerRestockCheckWithPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
+            }
+        }
+        RestockScheduler.scheduleCheck(this)
+        Toast.makeText(this, R.string.restock_check_scheduled, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun openFlutterCompanion() {
+        val launchIntent = packageManager.getLaunchIntentForPackage("com.example.stockflow_flutter")
+        if (launchIntent != null) {
+            startActivity(launchIntent)
+        } else {
+            Toast.makeText(this, R.string.flutter_not_installed, Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun shareReport() {
         lifecycleScope.launch(Dispatchers.IO) {
-            val products = dao.getAllProductsOnce()
-            val limit = ProductOptions.LOW_STOCK_LIMIT
-            val out = products.filter { it.quantity == 0 }
-            val low = products.filter { it.quantity in 1..limit }
-            val units = products.sumOf { it.quantity }
-            val value = products.sumOf { it.quantity * it.sellingPrice }
-            val report = buildString {
-                appendLine("StockFlow inventory report")
-                appendLine("Products: ${products.size}  |  Units: $units")
-                appendLine("Inventory value: ${ProductOptions.CURRENCY} ${String.format("%,.2f", value)}")
-                appendLine()
-                appendLine("Out of stock (${out.size}):")
-                if (out.isEmpty()) appendLine("- none") else out.forEach { appendLine("- ${it.name} (${it.sku})") }
-                appendLine()
-                appendLine("Low stock (${low.size}):")
-                if (low.isEmpty()) appendLine("- none") else low.forEach { appendLine("- ${it.name} (${it.sku}): ${it.quantity} left") }
-            }
+            val products = productRepo.getAllOnce()
+            val report = InventoryLogic.buildInventoryReport(products)
             withContext(Dispatchers.Main) {
                 val send = Intent(Intent.ACTION_SEND)
                 send.type = "text/plain"

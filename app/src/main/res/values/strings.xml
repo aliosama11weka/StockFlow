@@ -8,6 +8,9 @@
     <string name="stock_out">Stock Out</string>
     <string name="currency">EGP</string>
     <string name="about_course">Mobile Computing – Clothing Inventory</string>
-    <string name="about_description">StockFlow is a native Android app for managing a clothing inventory. Built with Kotlin, Jetpack Compose and XML layouts, using a local Room database.</string>
-    <string name="about_team">Team: add your team members\' names here</string>
+    <string name="about_description">StockFlow is a smart Android app for managing a clothing inventory, powered by Room, WorkManager restock alerts, Gemini AI agent tools, and a Flutter companion app.</string>
+    <string name="about_team">Team 61 – StockFlow Phase 2</string>
+    <string name="nav_ai">AI</string>
+    <string name="flutter_not_installed">Flutter companion app (com.example.stockflow_flutter) is not installed on this device.</string>
+    <string name="restock_check_scheduled">Low-stock restock check scheduled</string>
 </resources>

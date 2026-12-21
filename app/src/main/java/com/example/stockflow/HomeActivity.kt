@@ -4,34 +4,40 @@ import android.content.Intent
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
-import android.widget.Button
-import android.widget.ImageButton
-import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.example.stockflow.data.ProductRepository
+import com.example.stockflow.data.RoomProductRepository
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.android.material.textfield.TextInputEditText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 class HomeActivity : AppCompatActivity() {
 
-    private lateinit var db: AppDatabase
+    private lateinit var productRepo: ProductRepository
+    private lateinit var viewModel: InventoryViewModel
     private lateinit var adapter: ProductAdapter
     private var selectedCategory = ProductOptions.ALL_CATEGORIES
+    private var productsJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_home)
-        db = AppDatabase.getDatabase(this)
 
-        // Older installs: swap the old web photos for the bundled product images
-        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { refreshSeedImages(db.appDao()) }
+        val dao = AppDatabase.getDatabase(this).appDao()
+        productRepo = RoomProductRepository(dao)
+        viewModel = ViewModelProvider(this, InventoryViewModel.Factory(application))[InventoryViewModel::class.java]
+
+        lifecycleScope.launch(Dispatchers.IO) { productRepo.refreshSeedImages() }
 
         val recyclerView = findViewById<RecyclerView>(R.id.recyclerViewProducts)
         val chipGroup = findViewById<ChipGroup>(R.id.chipGroupCategories)
@@ -46,15 +52,12 @@ class HomeActivity : AppCompatActivity() {
                 startActivity(intent)
             },
             onFavoriteClick = { product ->
-                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    db.appDao().updateProduct(product.copy(isFavorite = !product.isFavorite))
-                }
+                viewModel.toggleFavorite(product)
             }
         )
         recyclerView.layoutManager = LinearLayoutManager(this)
         recyclerView.adapter = adapter
 
-        // Category chips
         val categories = listOf(ProductOptions.ALL_CATEGORIES) + ProductOptions.categories
         categories.forEach { cat ->
             val chip = Chip(this)
@@ -100,6 +103,10 @@ class HomeActivity : AppCompatActivity() {
                     startActivity(Intent(this, FavoritesActivity::class.java))
                     false
                 }
+                R.id.nav_ai -> {
+                    startActivity(Intent(this, ChatActivity::class.java))
+                    false
+                }
                 R.id.nav_settings -> {
                     startActivity(Intent(this, SettingsActivity::class.java))
                     false
@@ -119,19 +126,15 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun loadProducts(query: String) {
-        lifecycleScope.launch {
-            if (query.isNotBlank()) {
-                db.appDao().searchProducts(query).collectLatest { products ->
-                    adapter.submitList(products)
-                }
-            } else if (selectedCategory == ProductOptions.ALL_CATEGORIES) {
-                db.appDao().getAllProducts().collectLatest { products ->
-                    adapter.submitList(products)
-                }
-            } else {
-                db.appDao().getProductsByCategory(selectedCategory).collectLatest { products ->
-                    adapter.submitList(products)
-                }
+        productsJob?.cancel()
+        productsJob = lifecycleScope.launch {
+            val flow = when {
+                query.isNotBlank() -> productRepo.search(query)
+                selectedCategory == ProductOptions.ALL_CATEGORIES -> productRepo.observeAll()
+                else -> productRepo.observeByCategory(selectedCategory)
+            }
+            flow.collectLatest { products ->
+                adapter.submitList(products)
             }
         }
     }
